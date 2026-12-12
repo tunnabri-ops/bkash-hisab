@@ -169,9 +169,88 @@ check('CSV export has header + escaped rows', () => {
   const csv = P.toCsv(entries);
   const lines = csv.split('\n');
   assert.strictEqual(lines.length, 2);
-  assert.ok(lines[0].startsWith('Type,Direction,Amount'));
+  assert.ok(lines[0].startsWith('Type,Direction,Category,Amount'));
   assert.ok(lines[1].includes('450'));
   assert.ok(lines[1].includes('Daraz'));
+});
+
+check('category: food merchants and Bangla notes', () => {
+  assert.strictEqual(P.detectCategory('Payment Tk 320 to Foodpanda successful', 'payment'), 'food');
+  assert.strictEqual(P.detectCategory('বাজার', 'manual'), 'food');
+  assert.strictEqual(P.detectCategory('Pathao Food order', 'payment'), 'food');
+});
+
+check('category: transport, bills, shopping, other', () => {
+  assert.strictEqual(P.detectCategory('Pathao ride payment', 'payment'), 'transport');
+  assert.strictEqual(P.detectCategory('রিকশা ভাড়া', 'manual'), 'transport');
+  assert.strictEqual(P.detectCategory('DESCO electricity bill', 'payment'), 'bills');
+  assert.strictEqual(P.detectCategory('বিদ্যুৎ বিল', 'manual'), 'bills');
+  assert.strictEqual(P.detectCategory('Payment Tk 450 to Daraz successful', 'payment'), 'shopping');
+  assert.strictEqual(P.detectCategory('বেতন', 'manual'), 'other');
+  assert.strictEqual(P.detectCategory('', 'manual'), 'other');
+});
+
+check('category: recharge SMS is always bills, parsed entry carries category', () => {
+  const e = P.parseOne('Mobile Recharge Tk 100.00 to 01712345678 successful. Fee Tk 0.00. Balance Tk 900.00. TrxID 2POI8765UY');
+  assert.strictEqual(e.category, 'bills');
+  const shop = P.parseOne('Payment Tk 450.00 to Daraz successful. Fee Tk 0.00. Balance Tk 2,050.00. TrxID 4MNB1234VC');
+  assert.strictEqual(shop.category, 'shopping');
+});
+
+check('entryCategory: stored category wins, old entries guessed from text', () => {
+  assert.strictEqual(P.entryCategory({ category: 'food', note: 'Daraz' }), 'food');
+  assert.strictEqual(P.entryCategory({ note: 'Daraz order' }), 'shopping');
+  assert.strictEqual(P.entryCategory({ category: 'bogus', note: 'বাজার' }), 'food');
+  assert.strictEqual(P.entryCategory({}), 'other');
+});
+
+check('categoryTotals sums income/expense per category', () => {
+  const rows = P.categoryTotals([
+    { direction: 'out', amount: 300, category: 'food' },
+    { direction: 'out', amount: 200, category: 'food' },
+    { direction: 'in', amount: 1000, category: 'other' },
+    { direction: 'out', amount: 100, type: 'recharge' }
+  ]);
+  const byId = Object.fromEntries(rows.map(r => [r.id, r]));
+  assert.strictEqual(rows.length, 5);
+  assert.strictEqual(byId.food.expense, 500);
+  assert.strictEqual(byId.food.count, 2);
+  assert.strictEqual(byId.other.income, 1000);
+  assert.strictEqual(byId.bills.expense, 100);
+  assert.strictEqual(byId.transport.count, 0);
+});
+
+check('monthKey parses day-first dates, rejects junk', () => {
+  assert.strictEqual(P.monthKey('12/12/2026 10:30'), '2026-12');
+  assert.strictEqual(P.monthKey('01-02-2026'), '2026-02');
+  assert.strictEqual(P.monthKey('5/3/26'), '2026-03');
+  assert.strictEqual(P.monthKey(''), null);
+  assert.strictEqual(P.monthKey('no date here'), null);
+  assert.strictEqual(P.monthKey('12/13/2026'), null);
+});
+
+check('monthlyReport groups by month, oldest first, undated last', () => {
+  const months = P.monthlyReport([
+    { direction: 'in', amount: 5000, fee: 0, dateText: '12/12/2026 10:30' },
+    { direction: 'out', amount: 1000, fee: 18.5, dateText: '12/12/2026 11:05' },
+    { direction: 'out', amount: 500, fee: 0, dateText: '03/11/2026' },
+    { direction: 'in', amount: 200, fee: 0, dateText: '' }
+  ]);
+  assert.strictEqual(months.length, 3);
+  assert.deepStrictEqual(months.map(m => m.month), ['2026-11', '2026-12', null]);
+  assert.strictEqual(months[1].income, 5000);
+  assert.strictEqual(months[1].expense, 1000);
+  assert.strictEqual(months[1].fees, 18.5);
+  assert.strictEqual(months[1].net, 3981.5);
+  assert.strictEqual(months[1].count, 2);
+  assert.strictEqual(months[2].income, 200);
+});
+
+check('CSV includes the category column', () => {
+  const { entries } = P.parseMessages('Payment Tk 450.00 to Daraz successful. Fee Tk 0.00. Balance Tk 2,050.00. TrxID 4MNB1234VC');
+  const lines = P.toCsv(entries).split('\n');
+  assert.ok(lines[0].includes('Category'));
+  assert.ok(lines[1].includes('কেনাকাটা'));
 });
 
 console.log(`\n${passed} passed, ${failed} failed (${passed + failed} total)`);
