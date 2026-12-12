@@ -54,6 +54,33 @@
   form.manual input,form.manual select{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;width:100%}
   form.manual button{grid-column:1/-1}
   footer{color:var(--muted);font-size:13px;text-align:center;padding:0 16px 32px}
+  .legend{display:flex;gap:16px;font-size:13px;color:var(--muted);margin-bottom:10px}
+  .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .legend .in i{background:var(--green)} .legend .out i{background:var(--red)}
+  .month{margin-bottom:14px}
+  .month .mhead{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:4px}
+  .month .mhead b{font-size:15px}
+  .bar{display:flex;align-items:center;gap:8px;margin:2px 0}
+  .bar .track{flex:1;height:14px;background:#f0f0f4;border-radius:4px;overflow:hidden}
+  .bar .fill{height:100%;border-radius:4px;min-width:0}
+  .bar .fill.in{background:var(--green)} .bar .fill.out{background:var(--red)}
+  .bar .val{font-size:13px;white-space:nowrap;min-width:86px;text-align:right}
+  .cats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+  .cat{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .cat .name{font-weight:700}
+  .cat .line{font-size:13px;color:var(--muted)}
+  .cat .line b.in{color:var(--green)} .cat .line b.out{color:var(--red)}
+  #printReport{display:none}
+  @media print{
+    body{background:#fff}
+    header,main,footer{display:none}
+    #printReport{display:block;padding:8px;font-size:13px}
+    #printReport h1{font-size:20px;margin:0 0 2px}
+    #printReport h2{font-size:15px;margin:18px 0 6px}
+    #printReport table{width:100%;border-collapse:collapse}
+    #printReport th,#printReport td{border:1px solid #ccc;padding:5px 7px;text-align:left}
+    #printReport .sub{color:#555}
+  }
   @media (max-width:640px){
     .totals{grid-template-columns:repeat(2,1fr)}
     th:nth-child(4),td:nth-child(4){display:none}
@@ -89,6 +116,14 @@
   </section>
 
   <section class="card" style="margin-top:16px">
+    <h2>মাসিক রিপোর্ট</h2>
+    <div class="legend"><span class="in"><i></i>আয়</span><span class="out"><i></i>ব্যয়</span></div>
+    <div id="monthly"></div>
+    <h2 style="margin-top:22px">ক্যাটাগরি অনুযায়ী</h2>
+    <div class="cats" id="catTotals"></div>
+  </section>
+
+  <section class="card">
     <h2>খাতা <span class="sub" id="count"></span></h2>
     <div class="toolbar">
       <select id="filter">
@@ -101,8 +136,17 @@
         <option value="recharge">মোবাইল রিচার্জ</option>
         <option value="manual">হাতে লেখা</option>
       </select>
+      <select id="catFilter">
+        <option value="">সব ক্যাটাগরি</option>
+        <option value="food">খাবার</option>
+        <option value="transport">যাতায়াত</option>
+        <option value="bills">বিল</option>
+        <option value="shopping">কেনাকাটা</option>
+        <option value="other">অন্যান্য</option>
+      </select>
       <input id="search" type="search" placeholder="নম্বর / নাম / TrxID খুঁজুন">
       <button id="csvBtn">CSV ডাউনলোড</button>
+      <button id="pdfBtn">PDF রিপোর্ট</button>
       <button id="clearBtn" class="danger">সব মুছুন</button>
     </div>
     <div id="tableWrap"></div>
@@ -117,11 +161,21 @@
       </select>
       <input id="mAmount" type="number" min="0" step="0.01" placeholder="পরিমাণ (টাকা)" required>
       <input id="mNote" type="text" placeholder="বিবরণ (যেমন: বেতন, বাজার)">
+      <select id="mCategory">
+        <option value="">ক্যাটাগরি: অটো</option>
+        <option value="food">খাবার</option>
+        <option value="transport">যাতায়াত</option>
+        <option value="bills">বিল</option>
+        <option value="shopping">কেনাকাটা</option>
+        <option value="other">অন্যান্য</option>
+      </select>
       <input id="mFee" type="number" min="0" step="0.01" placeholder="ফি (থাকলে)">
       <button class="primary" type="submit">যোগ করুন</button>
     </form>
   </section>
 </main>
+
+<div id="printReport"></div>
 
 <footer>
   SMS-এর ফরম্যাট বদলালে কিছু এন্ট্রি ভুল পড়তে পারে — হিসাবের উপর নির্ভর করার আগে মিলিয়ে নিন।
@@ -157,7 +211,47 @@
     el.className = 'notice ' + kind;
   }
 
+  var MONTHS_BN = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
+                   'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+  function monthLabel(key) {
+    if (!key) return 'তারিখ নেই';
+    var parts = key.split('-');
+    return MONTHS_BN[Number(parts[1]) - 1] + ' ' + parts[0];
+  }
+
+  function renderMonthly() {
+    var months = BkashHisab.monthlyReport(entries);
+    if (!months.length) {
+      $('monthly').innerHTML = '<div class="empty">এন্ট্রি যোগ হলেই এখানে মাস অনুযায়ী হিসাব দেখাবে।</div>';
+      return;
+    }
+    var max = 0;
+    months.forEach(function (m) { max = Math.max(max, m.income, m.expense); });
+    $('monthly').innerHTML = months.slice().reverse().map(function (m) {
+      function bar(kind, value) {
+        var pct = max ? Math.round(value / max * 100) : 0;
+        return '<div class="bar"><div class="track"><div class="fill ' + kind +
+          '" style="width:' + pct + '%"></div></div><div class="val">' + taka(value) + '</div></div>';
+      }
+      return '<div class="month">' +
+        '<div class="mhead"><b>' + esc(monthLabel(m.month)) + '</b>' +
+        '<span class="sub">নিট ' + taka(m.net) + (m.fees ? ' · ফি ' + taka(m.fees) : '') + '</span></div>' +
+        bar('in', m.income) + bar('out', m.expense) + '</div>';
+    }).join('');
+  }
+
+  function renderCats() {
+    $('catTotals').innerHTML = BkashHisab.categoryTotals(entries).map(function (c) {
+      return '<div class="cat"><div class="name">' + esc(c.label) + '</div>' +
+        '<div class="line">আয় <b class="in">' + taka(c.income) + '</b></div>' +
+        '<div class="line">ব্যয় <b class="out">' + taka(c.expense) + '</b></div>' +
+        '<div class="line">' + c.count + 'টি এন্ট্রি</div></div>';
+    }).join('');
+  }
+
   function render() {
+    renderMonthly();
+    renderCats();
     var s = BkashHisab.summarize(entries);
     $('tIncome').textContent = taka(s.income);
     $('tExpense').textContent = taka(s.expense);
@@ -166,11 +260,14 @@
     $('count').textContent = entries.length ? '(' + entries.length + 'টি এন্ট্রি)' : '';
 
     var type = $('filter').value;
+    var cat = $('catFilter').value;
     var q = $('search').value.trim().toLowerCase();
     var rows = entries.filter(function (e) {
       if (type && e.type !== type) return false;
+      if (cat && BkashHisab.entryCategory(e) !== cat) return false;
       if (!q) return true;
-      return (e.counterparty + ' ' + e.trxId + ' ' + e.label + ' ' + (e.note || ''))
+      return (e.counterparty + ' ' + e.trxId + ' ' + e.label + ' ' + (e.note || '') + ' ' +
+        BkashHisab.categoryLabel(BkashHisab.entryCategory(e)))
         .toLowerCase().indexOf(q) !== -1;
     });
 
@@ -187,6 +284,7 @@
       var sign = e.direction === 'in' ? '+' : '−';
       html += '<tr>' +
         '<td>' + esc(e.label) +
+          '<div class="sub">' + esc(BkashHisab.categoryLabel(BkashHisab.entryCategory(e))) + '</div>' +
           (e.provider ? '<div class="sub">' + esc(e.provider) + '</div>' : '') +
           (e.dateText ? '<div class="sub">' + esc(e.dateText) + '</div>' : '') +
         '</td>' +
@@ -253,6 +351,8 @@
       balance: null,
       trxId: '',
       counterparty: '',
+      category: $('mCategory').value ||
+        BkashHisab.detectCategory($('mNote').value, 'manual'),
       provider: '',
       dateText: new Date().toLocaleDateString('en-GB'),
       note: $('mNote').value.trim(),
@@ -271,6 +371,7 @@
   });
 
   $('filter').addEventListener('change', render);
+  $('catFilter').addEventListener('change', render);
   $('search').addEventListener('input', render);
 
   $('csvBtn').addEventListener('click', function () {
@@ -281,6 +382,51 @@
     a.download = 'bkash-hisab.csv';
     a.click();
     URL.revokeObjectURL(a.href);
+  });
+
+  // Fill the print-only report, then let the browser save it as PDF.
+  function buildPrintReport() {
+    var s = BkashHisab.summarize(entries);
+    var html = '<h1>bKash হিসাব — রিপোর্ট</h1>' +
+      '<div class="sub">তৈরি: ' + esc(new Date().toLocaleDateString('en-GB')) +
+      ' · মোট ' + s.count + 'টি এন্ট্রি</div>' +
+      '<h2>সারসংক্ষেপ</h2><table><tr><th>মোট আয়</th><th>মোট ব্যয়</th><th>মোট ফি</th><th>নিট</th></tr>' +
+      '<tr><td>' + taka(s.income) + '</td><td>' + taka(s.expense) + '</td><td>' +
+      taka(s.fees) + '</td><td>' + taka(s.net) + '</td></tr></table>';
+
+    html += '<h2>মাসিক হিসাব</h2><table><tr><th>মাস</th><th>আয়</th><th>ব্যয়</th><th>ফি</th><th>নিট</th></tr>';
+    BkashHisab.monthlyReport(entries).forEach(function (m) {
+      html += '<tr><td>' + esc(monthLabel(m.month)) + '</td><td>' + taka(m.income) +
+        '</td><td>' + taka(m.expense) + '</td><td>' + taka(m.fees) + '</td><td>' +
+        taka(m.net) + '</td></tr>';
+    });
+    html += '</table>';
+
+    html += '<h2>ক্যাটাগরি অনুযায়ী</h2><table><tr><th>ক্যাটাগরি</th><th>আয়</th><th>ব্যয়</th><th>এন্ট্রি</th></tr>';
+    BkashHisab.categoryTotals(entries).forEach(function (c) {
+      html += '<tr><td>' + esc(c.label) + '</td><td>' + taka(c.income) + '</td><td>' +
+        taka(c.expense) + '</td><td>' + c.count + '</td></tr>';
+    });
+    html += '</table>';
+
+    html += '<h2>সব এন্ট্রি</h2><table><tr><th>তারিখ</th><th>ধরন</th><th>ক্যাটাগরি</th>' +
+      '<th>কার সাথে</th><th>পরিমাণ</th><th>ফি</th></tr>';
+    entries.forEach(function (e) {
+      html += '<tr><td>' + esc(e.dateText || '—') + '</td><td>' + esc(e.label) +
+        '</td><td>' + esc(BkashHisab.categoryLabel(BkashHisab.entryCategory(e))) +
+        '</td><td>' + esc(e.counterparty || e.note || '—') + '</td><td>' +
+        (e.direction === 'in' ? '+' : '−') + taka(e.amount) + '</td><td>' +
+        (e.fee ? taka(e.fee) : '—') + '</td></tr>';
+    });
+    html += '</table>';
+    $('printReport').innerHTML = html;
+  }
+
+  $('pdfBtn').addEventListener('click', function () {
+    if (!entries.length) { notice('রিপোর্ট করার মতো এন্ট্রি নেই।', 'warn'); return; }
+    buildPrintReport();
+    notice('প্রিন্ট উইন্ডোতে "Save as PDF" বেছে নিলেই PDF ডাউনলোড হবে।', 'ok');
+    window.print();
   });
 
   $('clearBtn').addEventListener('click', function () {

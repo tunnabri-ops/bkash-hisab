@@ -22,6 +22,47 @@
     manual:    { label: 'হাতে লেখা',   direction: 'out' }
   };
 
+  var CATEGORIES = [
+    { id: 'food',      label: 'খাবার' },
+    { id: 'transport', label: 'যাতায়াত' },
+    { id: 'bills',     label: 'বিল' },
+    { id: 'shopping',  label: 'কেনাকাটা' },
+    { id: 'other',     label: 'অন্যান্য' }
+  ];
+
+  // Keyword hints for guessing a category from SMS / note text.
+  // Checked in order, so "Pathao Food" lands in food, plain "Pathao" in transport.
+  var CATEGORY_HINTS = [
+    ['food', /foodpanda|pathao\s*food|hungrynaki|restaurant|biryani|burger|pizza|kfc|pizza\s*hut|dominos|grocery|supermarket|shwapno|meena\s*bazar|খাবার|বাজার|মুদি|হোটেল|রেস্টুরেন্ট|বিরিয়ানি|নাস্তা|চা\b/],
+    ['transport', /pathao|uber|obhai|rickshaw|\bcng\b|\bbus\b|train|launch|petrol|octane|fuel|toll|যাতায়াত|রিকশা|ভাড়া|বাস\b|ট্রেন|লঞ্চ|সিএনজি/],
+    ['bills', /desco|dpdc|nesco|wzpdcl|titas|wasa|electricity|broadband|internet|wifi|recharge|\bbill\b|বিদ্যুৎ|গ্যাস|পানির বিল|বিল\b|রিচার্জ|ইন্টারনেট/],
+    ['shopping', /daraz|evaly|pickaboo|chaldal|amazon|alibaba|shop|store|mall|fashion|কেনাকাটা|জামা|পোশাক|জুতা|শপিং/]
+  ];
+
+  function detectCategory(text, type) {
+    if (type === 'recharge') return 'bills';
+    var t = String(text || '').toLowerCase();
+    for (var i = 0; i < CATEGORY_HINTS.length; i++) {
+      if (CATEGORY_HINTS[i][1].test(t)) return CATEGORY_HINTS[i][0];
+    }
+    return 'other';
+  }
+
+  function categoryLabel(id) {
+    for (var i = 0; i < CATEGORIES.length; i++) {
+      if (CATEGORIES[i].id === id) return CATEGORIES[i].label;
+    }
+    return 'অন্যান্য';
+  }
+
+  // Older saved entries have no category; guess one from their text.
+  function entryCategory(e) {
+    if (e.category && categoryLabel(e.category) && CATEGORIES.some(function (c) { return c.id === e.category; })) {
+      return e.category;
+    }
+    return detectCategory([e.note, e.counterparty, e.raw, e.label].join(' '), e.type);
+  }
+
   function toNumber(s) {
     if (s == null) return null;
     var n = parseFloat(String(s).replace(/,/g, ''));
@@ -117,6 +158,7 @@
       balance: balance,
       trxId: trx ? trx[1].toUpperCase() : '',
       counterparty: findCounterparty(text),
+      category: detectCategory(text, type),
       provider: detectProvider(text),
       dateText: date ? date[1] : '',
       raw: text
@@ -170,6 +212,66 @@
     };
   }
 
+  function categoryTotals(entries) {
+    var byId = {};
+    CATEGORIES.forEach(function (c) {
+      byId[c.id] = { id: c.id, label: c.label, income: 0, expense: 0, count: 0 };
+    });
+    entries.forEach(function (e) {
+      var row = byId[entryCategory(e)];
+      if (e.direction === 'in') row.income += e.amount;
+      else row.expense += e.amount;
+      row.count++;
+    });
+    return CATEGORIES.map(function (c) {
+      var row = byId[c.id];
+      row.income = round2(row.income);
+      row.expense = round2(row.expense);
+      return row;
+    });
+  }
+
+  // Entry dates look like "12/12/2026 10:30" or "01-12-2026" (day first).
+  // Returns "2026-12", or null when there is no usable date.
+  function monthKey(dateText) {
+    var m = String(dateText || '').match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+    if (!m) return null;
+    var month = parseInt(m[2], 10);
+    var year = parseInt(m[3], 10);
+    if (year < 100) year += 2000;
+    if (month < 1 || month > 12) return null;
+    return year + '-' + (month < 10 ? '0' : '') + month;
+  }
+
+  // Income vs expense grouped by month, oldest first. Entries without a
+  // date are grouped at the end with month: null.
+  function monthlyReport(entries) {
+    var byMonth = {};
+    entries.forEach(function (e) {
+      var key = monthKey(e.dateText) || 'undated';
+      if (!byMonth[key]) {
+        byMonth[key] = { month: key === 'undated' ? null : key, income: 0, expense: 0, fees: 0, count: 0 };
+      }
+      var row = byMonth[key];
+      if (e.direction === 'in') row.income += e.amount;
+      else row.expense += e.amount;
+      row.fees += e.fee || 0;
+      row.count++;
+    });
+    return Object.keys(byMonth).sort(function (a, b) {
+      if (a === 'undated') return 1;
+      if (b === 'undated') return -1;
+      return a < b ? -1 : 1;
+    }).map(function (key) {
+      var row = byMonth[key];
+      row.income = round2(row.income);
+      row.expense = round2(row.expense);
+      row.fees = round2(row.fees);
+      row.net = round2(row.income - row.expense - row.fees);
+      return row;
+    });
+  }
+
   function round2(n) { return Math.round(n * 100) / 100; }
 
   function toCsv(entries) {
@@ -177,9 +279,9 @@
       var s = String(v == null ? '' : v);
       return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }
-    var rows = [['Type', 'Direction', 'Amount (Tk)', 'Fee (Tk)', 'Balance (Tk)', 'Counterparty', 'Provider', 'TrxID', 'Date']];
+    var rows = [['Type', 'Direction', 'Category', 'Amount (Tk)', 'Fee (Tk)', 'Balance (Tk)', 'Counterparty', 'Provider', 'TrxID', 'Date']];
     entries.forEach(function (e) {
-      rows.push([e.label, e.direction === 'in' ? 'Income' : 'Expense', e.amount, e.fee || 0,
+      rows.push([e.label, e.direction === 'in' ? 'Income' : 'Expense', categoryLabel(entryCategory(e)), e.amount, e.fee || 0,
         e.balance == null ? '' : e.balance, e.counterparty || '', e.provider || '',
         e.trxId || '', e.dateText || '']);
     });
@@ -188,10 +290,17 @@
 
   return {
     TYPES: TYPES,
+    CATEGORIES: CATEGORIES,
     parseOne: parseOne,
     splitMessages: splitMessages,
     parseMessages: parseMessages,
     summarize: summarize,
+    detectCategory: detectCategory,
+    entryCategory: entryCategory,
+    categoryLabel: categoryLabel,
+    categoryTotals: categoryTotals,
+    monthKey: monthKey,
+    monthlyReport: monthlyReport,
     toCsv: toCsv
   };
 });
