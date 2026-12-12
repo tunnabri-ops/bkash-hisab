@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bKash হিসাব — SMS থেকে অটো খাতা</title>
+<meta name="description" content="bKash / Nagad-এর SMS পেস্ট করলেই আয়-ব্যয়ের হিসাব তৈরি। ফ্রি, ব্রাউজারেই চলে, ডেটা আপনার ফোনেই থাকে।">
+<style>
+  :root{
+    --pink:#e2136e; --pink-dark:#b80f57; --ink:#1c1c22; --muted:#6b6b76;
+    --line:#e6e6ec; --bg:#fafafc; --card:#fff; --green:#0a7d42; --red:#c0392b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,-apple-system,"Segoe UI",sans-serif;
+       background:var(--bg);color:var(--ink);line-height:1.55}
+  header{background:var(--pink);color:#fff;padding:22px 16px 18px}
+  .wrap{max-width:880px;margin:0 auto;padding:0 16px}
+  header h1{margin:0;font-size:26px;font-weight:700}
+  header p{margin:4px 0 0;opacity:.92;font-size:15px}
+  main{padding:20px 0 48px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+  .card h2{margin:0 0 10px;font-size:18px}
+  textarea{width:100%;min-height:130px;padding:12px;border:1px solid var(--line);border-radius:8px;
+           font:inherit;font-size:15px;resize:vertical}
+  textarea:focus,input:focus,select:focus{outline:2px solid var(--pink);outline-offset:1px;border-color:transparent}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);
+         background:#fff;padding:9px 16px;font-size:15px}
+  button:hover{border-color:#c9c9d4}
+  button.primary{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:600}
+  button.primary:hover{background:var(--pink-dark)}
+  button.danger{color:var(--red)}
+  .hint{color:var(--muted);font-size:14px;margin:8px 0 0}
+  .notice{display:none;margin-top:12px;padding:10px 12px;border-radius:8px;font-size:14px}
+  .notice.ok{display:block;background:#e8f6ee;color:#075c30}
+  .notice.warn{display:block;background:#fdf3e3;color:#7a4d00}
+  .totals{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .total{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center}
+  .total .num{font-size:24px;font-weight:700}
+  .total .lbl{color:var(--muted);font-size:14px}
+  .total.in .num{color:var(--green)} .total.out .num{color:var(--red)}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .toolbar select,.toolbar input{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  .toolbar input{flex:1;min-width:160px}
+  table{width:100%;border-collapse:collapse;font-size:15px}
+  th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:13px}
+  td.amt{font-weight:700;white-space:nowrap}
+  td.amt.in{color:var(--green)} td.amt.out{color:var(--red)}
+  .sub{color:var(--muted);font-size:13px}
+  .del{border:0;background:none;color:var(--red);padding:2px 6px;font-size:16px;line-height:1}
+  .empty{text-align:center;color:var(--muted);padding:28px 0}
+  form.manual{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  form.manual input,form.manual select{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:8px;width:100%}
+  form.manual button{grid-column:1/-1}
+  footer{color:var(--muted);font-size:13px;text-align:center;padding:0 16px 32px}
+  @media (max-width:640px){
+    .totals{grid-template-columns:repeat(2,1fr)}
+    th:nth-child(4),td:nth-child(4){display:none}
+    header h1{font-size:22px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>bKash হিসাব</h1>
+    <p>bKash / Nagad-এর SMS পেস্ট করলেই আয়-ব্যয়ের খাতা তৈরি হয়ে যাবে।</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <h2>SMS পেস্ট করুন</h2>
+    <textarea id="sms" placeholder="এখানে একটা বা অনেকগুলো SMS একসাথে পেস্ট করুন…"></textarea>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="parseBtn">হিসাবে যোগ করুন</button>
+      <button id="sampleBtn">নমুনা দেখুন</button>
+    </div>
+    <p class="hint">আপনার SMS কোথাও পাঠানো হয় না — সব হিসাব এই ব্রাউজারেই হয়, ডেটা এই ডিভাইসেই থাকে।</p>
+    <div class="notice" id="notice"></div>
+  </section>
+
+  <section class="totals" aria-label="সারসংক্ষেপ">
+    <div class="total in"><div class="num" id="tIncome">৳0</div><div class="lbl">মোট আয়</div></div>
+    <div class="total out"><div class="num" id="tExpense">৳0</div><div class="lbl">মোট ব্যয়</div></div>
+    <div class="total"><div class="num" id="tFees">৳0</div><div class="lbl">মোট ফি/চার্জ</div></div>
+    <div class="total"><div class="num" id="tNet">৳0</div><div class="lbl">নিট (আয় − ব্যয় − ফি)</div></div>
+  </section>
+
+  <section class="card" style="margin-top:16px">
+    <h2>খাতা <span class="sub" id="count"></span></h2>
+    <div class="toolbar">
+      <select id="filter">
+        <option value="">সব ধরন</option>
+        <option value="received">টাকা পেয়েছি</option>
+        <option value="addmoney">অ্যাড মানি</option>
+        <option value="cashout">ক্যাশ আউট</option>
+        <option value="sendmoney">সেন্ড মানি</option>
+        <option value="payment">পেমেন্ট</option>
+        <option value="recharge">মোবাইল রিচার্জ</option>
+        <option value="manual">হাতে লেখা</option>
+      </select>
+      <input id="search" type="search" placeholder="নম্বর / নাম / TrxID খুঁজুন">
+      <button id="csvBtn">CSV ডাউনলোড</button>
+      <button id="clearBtn" class="danger">সব মুছুন</button>
+    </div>
+    <div id="tableWrap"></div>
+  </section>
+
+  <section class="card">
+    <h2>হাতে যোগ করুন</h2>
+    <form class="manual" id="manualForm">
+      <select id="mType">
+        <option value="in">আয়</option>
+        <option value="out">ব্যয়</option>
+      </select>
+      <input id="mAmount" type="number" min="0" step="0.01" placeholder="পরিমাণ (টাকা)" required>
+      <input id="mNote" type="text" placeholder="বিবরণ (যেমন: বেতন, বাজার)">
+      <input id="mFee" type="number" min="0" step="0.01" placeholder="ফি (থাকলে)">
+      <button class="primary" type="submit">যোগ করুন</button>
+    </form>
+  </section>
+</main>
+
+<footer>
+  SMS-এর ফরম্যাট বদলালে কিছু এন্ট্রি ভুল পড়তে পারে — হিসাবের উপর নির্ভর করার আগে মিলিয়ে নিন।
+</footer>
+
+<script src="parser.js"></script>
+<script>
+(function () {
+  'use strict';
+  var KEY = 'bkash-hisab-entries-v1';
+  var entries = load();
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || []; }
+    catch (e) { return []; }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch (e) {}
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function taka(n) {
+    return '৳' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  }
+  function notice(msg, kind) {
+    var el = $('notice');
+    el.textContent = msg;
+    el.className = 'notice ' + kind;
+  }
+
+  function render() {
+    var s = BkashHisab.summarize(entries);
+    $('tIncome').textContent = taka(s.income);
+    $('tExpense').textContent = taka(s.expense);
+    $('tFees').textContent = taka(s.fees);
+    $('tNet').textContent = taka(s.net);
+    $('count').textContent = entries.length ? '(' + entries.length + 'টি এন্ট্রি)' : '';
+
+    var type = $('filter').value;
+    var q = $('search').value.trim().toLowerCase();
+    var rows = entries.filter(function (e) {
+      if (type && e.type !== type) return false;
+      if (!q) return true;
+      return (e.counterparty + ' ' + e.trxId + ' ' + e.label + ' ' + (e.note || ''))
+        .toLowerCase().indexOf(q) !== -1;
+    });
+
+    if (!rows.length) {
+      $('tableWrap').innerHTML = '<div class="empty">' +
+        (entries.length ? 'এই ফিল্টারে কিছু নেই।' : 'এখনো কোনো এন্ট্রি নেই। উপরে SMS পেস্ট করে শুরু করুন।') +
+        '</div>';
+      return;
+    }
+
+    var html = '<table><thead><tr><th>ধরন</th><th>পরিমাণ</th><th>কার সাথে</th><th>ব্যালেন্স</th><th></th></tr></thead><tbody>';
+    rows.slice().reverse().forEach(function (e) {
+      var idx = entries.indexOf(e);
+      var sign = e.direction === 'in' ? '+' : '−';
+      html += '<tr>' +
+        '<td>' + esc(e.label) +
+          (e.provider ? '<div class="sub">' + esc(e.provider) + '</div>' : '') +
+          (e.dateText ? '<div class="sub">' + esc(e.dateText) + '</div>' : '') +
+        '</td>' +
+        '<td class="amt ' + e.direction + '">' + sign + taka(e.amount) +
+          (e.fee ? '<div class="sub">ফি ' + taka(e.fee) + '</div>' : '') +
+        '</td>' +
+        '<td>' + esc(e.counterparty || e.note || '—') +
+          (e.trxId ? '<div class="sub">' + esc(e.trxId) + '</div>' : '') +
+        '</td>' +
+        '<td>' + (e.balance == null ? '—' : taka(e.balance)) + '</td>' +
+        '<td><button class="del" data-del="' + idx + '" title="মুছুন" aria-label="মুছুন">×</button></td>' +
+        '</tr>';
+    });
+    html += '</tbody></table>';
+    $('tableWrap').innerHTML = html;
+  }
+
+  $('parseBtn').addEventListener('click', function () {
+    var input = $('sms').value;
+    if (!input.trim()) { notice('আগে SMS পেস্ট করুন।', 'warn'); return; }
+    var result = BkashHisab.parseMessages(input);
+    if (!result.entries.length) {
+      notice('কোনো লেনদেনের SMS চেনা যায়নি। bKash/Nagad-এর পুরো SMS-টা পেস্ট করে দেখুন।', 'warn');
+      return;
+    }
+    // Skip exact duplicates (same TrxID already in the ledger).
+    var known = {};
+    entries.forEach(function (e) { if (e.trxId) known[e.trxId] = true; });
+    var added = 0, skipped = 0;
+    result.entries.forEach(function (e) {
+      if (e.trxId && known[e.trxId]) { skipped++; return; }
+      entries.push(e); added++;
+      if (e.trxId) known[e.trxId] = true;
+    });
+    save(); render();
+    $('sms').value = '';
+    var msg = added + 'টি এন্ট্রি যোগ হয়েছে।';
+    if (skipped) msg += ' ' + skipped + 'টি আগেই ছিল, বাদ দেওয়া হয়েছে।';
+    if (result.failed.length) msg += ' ' + result.failed.length + 'টি SMS চেনা যায়নি।';
+    notice(msg, result.failed.length ? 'warn' : 'ok');
+  });
+
+  $('sampleBtn').addEventListener('click', function () {
+    $('sms').value = [
+      'You have received Tk 5,000.00 from 01712345678. Fee Tk 0.00. Balance Tk 6,250.50. TrxID 9AB1CD2EF3 at 12/12/2026 10:30',
+      '',
+      'Cash Out Tk 1,000.00 from Agent 01812345678 successful. Fee Tk 18.50. Balance Tk 5,232.00. TrxID 7QWE4567RT at 12/12/2026 11:05',
+      '',
+      'Mobile Recharge Tk 100.00 to 01712345678 successful. Fee Tk 0.00. Balance Tk 5,132.00. TrxID 2POI8765UY'
+    ].join('\n');
+    notice('নমুনা SMS বসানো হয়েছে — "হিসাবে যোগ করুন" চাপুন।', 'ok');
+  });
+
+  $('manualForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var amount = parseFloat($('mAmount').value);
+    if (!amount || amount <= 0) return;
+    entries.push({
+      type: 'manual',
+      label: 'হাতে লেখা',
+      direction: $('mType').value,
+      amount: amount,
+      fee: parseFloat($('mFee').value) || 0,
+      balance: null,
+      trxId: '',
+      counterparty: '',
+      provider: '',
+      dateText: new Date().toLocaleDateString('en-GB'),
+      note: $('mNote').value.trim(),
+      raw: ''
+    });
+    save(); render();
+    ev.target.reset();
+    notice('এন্ট্রি যোগ হয়েছে।', 'ok');
+  });
+
+  $('tableWrap').addEventListener('click', function (ev) {
+    var btn = ev.target.closest('[data-del]');
+    if (!btn) return;
+    entries.splice(Number(btn.getAttribute('data-del')), 1);
+    save(); render();
+  });
+
+  $('filter').addEventListener('change', render);
+  $('search').addEventListener('input', render);
+
+  $('csvBtn').addEventListener('click', function () {
+    if (!entries.length) { notice('ডাউনলোড করার মতো এন্ট্রি নেই।', 'warn'); return; }
+    var blob = new Blob(['\ufeff' + BkashHisab.toCsv(entries)], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'bkash-hisab.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  $('clearBtn').addEventListener('click', function () {
+    if (!entries.length) return;
+    if (!confirm('সব এন্ট্রি মুছে ফেলবেন? এটা ফেরত আনা যাবে না।')) return;
+    entries = [];
+    save(); render();
+    notice('সব এন্ট্রি মোছা হয়েছে।', 'ok');
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
